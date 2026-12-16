@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">CyberClean</string>
+    <string name="accessibility_service_label">CyberClean – Asistente de caché</string>
+    <string name="accessibility_service_description">Abre los ajustes de cada app que elijas y pulsa por ti los botones \"Almacenamiento\" y \"Borrar caché\". Solo actúa mientras ejecutas el asistente desde CyberClean y no lee ni guarda contenido de otras apps.</string>
+</resources>

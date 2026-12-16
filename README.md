@@ -1,0 +1,45 @@
+# CyberClean
+
+App Android nativa de limpieza inteligente (Kotlin · Jetpack Compose · Material 3 · Hilt · MVVM + Clean Architecture).
+Todo el análisis (incluida la "IA" de fotos) se ejecuta **en el dispositivo**, sin internet.
+
+## Compilar el APK con GitHub Actions
+1. Crea un repositorio en GitHub y sube **todo el contenido de esta carpeta** (incluida `.github/`).
+2. Ve a la pestaña **Actions → Android Build** (se ejecuta solo en cada `push`; también con *Run workflow*).
+3. Al terminar, descarga en **Artifacts**: `CyberClean-debug-apk` o `CyberClean-release-apk`.
+4. Pásalo al móvil y ábrelo (permite "instalar apps desconocidas").
+
+El workflow usa JDK 17 y Gradle 8.10.2 (no necesita `gradlew`). Si prefieres el wrapper, ejecuta una vez `gradle wrapper --gradle-version 8.10.2`.
+
+### Firma propia (opcional)
+Crea los secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Sin ellos, el APK release se firma con la clave debug (instalable igualmente). El debug usa el sufijo `.debug`, así que ambos pueden coexistir.
+
+## Estructura
+- `data/ml`: `BlurDetector` (varianza del Laplaciano), `ExposureAnalyzer` (histograma), `ImageSimilarityAnalyzer` (dHash + agrupación por tiempo + ML Kit Face Detection).
+- `data/repository`: `FileScannerRepository`, `SystemCleanerRepository`, `PhotoAnalysisRepository`, `MediaDeleter` (papelera `createTrashRequest`), `DocumentPreviewer`, `HistoryRepository`.
+- `data/media/VideoCompressor`: re-codifica H.264 con Media3 Transformer (usa MediaCodec).
+- `service/`: asistente de caché por accesibilidad (opcional, activación explícita).
+- `worker/PhotoAnalysisWorker`: análisis de galería en segundo plano (WorkManager).
+- `ui/`: Dashboard, Limpieza profunda, Galería inteligente, Videos y documentos, RAM y apps.
+
+## Límites de Android a tener en cuenta
+- Android 11+ impide ver procesos/RAM de otras apps y borrar su caché sin root: la RAM se libera con `killBackgroundProcesses` (solo apps en segundo plano) y la caché con el asistente de accesibilidad (al mejor esfuerzo; los textos varían por fabricante).
+- Android 10 no tiene papelera del sistema: allí el borrado es directo.
+- `MANAGE_EXTERNAL_STORAGE` y `QUERY_ALL_PACKAGES` están pensados para instalación manual (APK), no para Google Play.
+
+
+## Novedades v1.1: Convertidor de medios + Asistente IA
+**Convertidor** (motor FFmpeg: fork mantenido `dev.ffmpegkit-maintained:ffmpeg-kit-full-gpl`):
+- Video: MP4 / MKV / MOV / WebM / AVI / GIF; códecs H.264 (x264), H.265 (x265), VP9 o sin recodificar; calidad (CRF), **tamaño objetivo en MB**, resolución y fps máximos, recorte, quitar audio, lotes y estimación de tamaño.
+- Audio: extrae el sonido de cualquier video y exporta **MP3 (64–320 kbps)**, AAC, OGG, Opus, FLAC o WAV; mono, frecuencia de muestreo, normalización de volumen y recorte.
+- Fotos: cambiar tamaño en **píxeles / porcentaje / lado mayor**, JPG/PNG/WebP, calidad o **tamaño objetivo en KB**; se eliminan los metadatos GPS.
+- Cola en segundo plano con notificación de progreso; resultados guardados en Películas/Música/Imágenes › CyberClean, con botón de compartir.
+- "Objetivo inteligente" offline: WhatsApp (≤16 MB), Correo (≤25 MB), Archivar (HEVC), Máxima calidad.
+
+**Asistente IA (opcional, con Internet):** chat y "plan de limpieza" con la API de Claude usando *tu propia API key* (guardada cifrada con Android Keystore). Solo se envía un resumen en texto (tamaños y categorías; los nombres de archivo son opcionales y están desactivados por defecto). También puede sugerir ajustes de conversión a partir de una frase («subir a Telegram, máx 50 MB»). Sin clave o sin conexión, todo lo demás sigue funcionando.
+
+### Notas importantes
+- **Licencia:** la variante `-gpl` (x264/x265) es GPL-3.0. Para uso personal está bien; si distribuyes la app deberás publicar su código bajo GPL. Para una app cerrada cambia a `ffmpeg-kit-full` (LGPL; H.265 con kvazaar, más lento).
+- FFmpeg solo se publica para 64 bits (`arm64-v8a`); el APK ya no funciona en móviles de 32 bits ni en emuladores x86.
+- El APK pesa bastante más por las librerías de FFmpeg.
+- Codificar H.265 en el móvil es lento (más con "Mejor compresión"); conviene mantener el móvil cargando.
