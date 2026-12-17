@@ -8,6 +8,7 @@ import com.cybercleaner.app.data.repository.HistoryRepository
 import com.cybercleaner.app.data.repository.MediaDeleter
 import com.cybercleaner.app.data.repository.PermissionRepository
 import com.cybercleaner.app.data.repository.PhotoAnalysisRepository
+import com.cybercleaner.app.domain.model.PhotoAlbum
 import com.cybercleaner.app.domain.model.PhotoAnalysisResult
 import com.cybercleaner.app.domain.model.PhotoAnalysisState
 import com.cybercleaner.app.util.formatBytes
@@ -47,6 +48,19 @@ class SmartPhotoCleanerViewModel @Inject constructor(
     private val _selected = MutableStateFlow<Set<Long>>(emptySet())
     val selected: StateFlow<Set<Long>> = _selected.asStateFlow()
 
+    private val _albums = MutableStateFlow<List<PhotoAlbum>>(emptyList())
+    val albums: StateFlow<List<PhotoAlbum>> = _albums.asStateFlow()
+
+    private val _albumsLoading = MutableStateFlow(false)
+    val albumsLoading: StateFlow<Boolean> = _albumsLoading.asStateFlow()
+
+    /** Carpetas elegidas; vacío = toda la galería. */
+    private val _folders = MutableStateFlow<Set<String>>(emptySet())
+    val folders: StateFlow<Set<String>> = _folders.asStateFlow()
+
+    private val _includeSub = MutableStateFlow(true)
+    val includeSubfolders: StateFlow<Boolean> = _includeSub.asStateFlow()
+
     private val _tab = MutableStateFlow(PhotoTab.SIMILAR)
     val tab: StateFlow<PhotoTab> = _tab.asStateFlow()
 
@@ -75,10 +89,30 @@ class SmartPhotoCleanerViewModel @Inject constructor(
         result.groups.flatMap { g -> g.removable.map { it.id } }.toSet() +
             result.blurryPhotos.map { it.id }
 
+    fun loadAlbums() {
+        if (!permissionRepository.readNow().media || _albumsLoading.value) return
+        viewModelScope.launch {
+            _albumsLoading.value = true
+            _albums.value = runCatching { analysis.listAlbums() }.getOrDefault(emptyList())
+            _albumsLoading.value = false
+        }
+    }
+
+    fun toggleFolder(path: String) = _folders.update { if (path in it) it - path else it + path }
+    fun clearFolders() { _folders.value = emptySet() }
+    fun setIncludeSubfolders(on: Boolean) { _includeSub.value = on }
+
+    /** Vuelve al selector de carpetas para analizar otra. */
+    fun changeFolder() {
+        analysis.reset()
+        _selected.value = emptySet()
+        loadAlbums()
+    }
+
     fun startAnalysis() {
         if (state.value is PhotoAnalysisState.Running) return
         analysis.markQueued()
-        PhotoAnalysisWorker.enqueue(context)
+        PhotoAnalysisWorker.enqueue(context, _folders.value.toList(), _includeSub.value)
     }
 
     fun selectTab(tab: PhotoTab) {

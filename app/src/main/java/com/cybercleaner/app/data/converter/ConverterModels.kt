@@ -26,8 +26,8 @@ enum class ResolutionCap(val label: String, val height: Int?) {
     ORIGINAL("Original", null), P1080("1080p", 1080), P720("720p", 720), P480("480p", 480), P360("360p", 360)
 }
 
-enum class FpsCap(val label: String, val fps: Int?) {
-    ORIGINAL("Original", null), FPS30("30 fps", 30), FPS24("24 fps", 24)
+enum class RateMode(val label: String) {
+    QUALITY("Calidad (CRF)"), BITRATE("Bitrate fijo"), TARGET_SIZE("Tamaño objetivo")
 }
 
 data class VideoSettings(
@@ -36,15 +36,19 @@ data class VideoSettings(
     val quality: QualityPreset = QualityPreset.BALANCED,
     val speed: EncodeSpeed = EncodeSpeed.BALANCED,
     val resolution: ResolutionCap = ResolutionCap.ORIGINAL,
-    val fps: FpsCap = FpsCap.ORIGINAL,
+    /** null = conservar los fotogramas por segundo del video original; si no, de 15 a 120. */
+    val fps: Int? = null,
+    val rateMode: RateMode = RateMode.QUALITY,
+    /** Bitrate de video fijo (kbps) cuando rateMode = BITRATE. */
+    val videoKbps: Int = 4000,
+    /** Tamaño final aproximado (MB) cuando rateMode = TARGET_SIZE. */
+    val targetSizeMb: Int = 25,
     val keepAudio: Boolean = true,
     val audioKbps: Int = 128,
-    /** Si no es null, se calcula el bitrate para acercarse a este tamaño (MB). */
-    val targetSizeMb: Int? = null,
     val trimStartMs: Long = 0L,
     val trimEndMs: Long? = null,
 ) {
-    /** Corrige combinaciones imposibles contenedor/códec. */
+    /** Corrige combinaciones imposibles contenedor/códec y rangos. */
     fun normalized(): VideoSettings {
         var c = codec
         when (container) {
@@ -53,24 +57,45 @@ data class VideoSettings(
             VideoContainer.MP4, VideoContainer.MOV -> if (c == VideoCodec.VP9) c = VideoCodec.H264
             VideoContainer.MKV, VideoContainer.GIF -> Unit
         }
-        return copy(codec = c)
+        return copy(
+            codec = c,
+            fps = fps?.coerceIn(MIN_FPS, MAX_FPS),
+            videoKbps = videoKbps.coerceIn(100, 200_000),
+            targetSizeMb = targetSizeMb.coerceIn(1, 4000),
+        )
     }
 
     companion object {
+        const val MIN_FPS = 15
+        const val MAX_FPS = 120
+        val FPS_OPTIONS = listOf(15, 20, 24, 25, 30, 48, 50, 60, 72, 90, 100, 120)
+        val BITRATE_PRESETS = listOf(1000, 2000, 4000, 6000, 8000, 12000, 20000, 35000, 50000)
+
         /** Interpreta la respuesta JSON de la IA, ignorando valores inválidos. */
         fun fromJson(json: JSONObject, base: VideoSettings = VideoSettings()): VideoSettings {
             fun <E : Enum<E>> parse(name: String, values: Array<E>, fallback: E): E =
                 values.firstOrNull { it.name.equals(json.optString(name), ignoreCase = true) } ?: fallback
-            val target = if (json.isNull("targetSizeMb")) null else json.optInt("targetSizeMb", 0).takeIf { it in 1..4000 }
+            val fpsValue: Int? = when {
+                !json.has("fps") || json.isNull("fps") -> base.fps
+                else -> json.optString("fps").filter { it.isDigit() }.toIntOrNull()
+            }
+            val target = if (json.has("targetSizeMb") && !json.isNull("targetSizeMb")) json.optInt("targetSizeMb", 0).takeIf { it in 1..4000 } else null
+            val kbps = if (json.has("videoKbps") && !json.isNull("videoKbps")) json.optInt("videoKbps", 0).takeIf { it in 100..200_000 } else null
             return base.copy(
                 container = parse("container", VideoContainer.entries.toTypedArray(), base.container),
                 codec = parse("codec", VideoCodec.entries.toTypedArray(), base.codec),
                 quality = parse("quality", QualityPreset.entries.toTypedArray(), base.quality),
                 resolution = parse("resolution", ResolutionCap.entries.toTypedArray(), base.resolution),
-                fps = parse("fps", FpsCap.entries.toTypedArray(), base.fps),
+                fps = fpsValue,
+                rateMode = when {
+                    target != null -> RateMode.TARGET_SIZE
+                    kbps != null -> RateMode.BITRATE
+                    else -> RateMode.QUALITY
+                },
+                targetSizeMb = target ?: base.targetSizeMb,
+                videoKbps = kbps ?: base.videoKbps,
                 keepAudio = json.optBoolean("keepAudio", base.keepAudio),
                 audioKbps = json.optInt("audioKbps", base.audioKbps).coerceIn(32, 320),
-                targetSizeMb = target,
             ).normalized()
         }
     }
@@ -107,6 +132,23 @@ enum class ImageFormat(val label: String, val ext: String, val mime: String) {
     JPEG("JPG", "jpg", "image/jpeg"), PNG("PNG", "png", "image/png"), WEBP("WebP", "webp", "image/webp")
 }
 
+enum class AspectPreset(val label: String, val w: Int, val h: Int) {
+    ORIGINAL("Original", 0, 0),
+    LANDSCAPE("Horizontal 16:9", 16, 9),
+    PORTRAIT("Vertical 9:16", 9, 16),
+    SQUARE("Cuadrado 1:1", 1, 1),
+    R4_3("4:3", 4, 3),
+    R3_4("3:4", 3, 4),
+    R4_5("4:5 (Instagram)", 4, 5),
+    R3_2("3:2", 3, 2),
+    R2_3("2:3", 2, 3),
+    CUSTOM("Personalizado", 0, 0),
+}
+
+enum class FillMode(val label: String) {
+    BLUR("Fondo difuminado"), BLACK("Barras negras"), CROP("Recortar para llenar")
+}
+
 data class ImageSettings(
     val resizeMode: ResizeMode = ResizeMode.MAX_SIDE,
     val width: Int = 1920,
@@ -118,7 +160,23 @@ data class ImageSettings(
     val quality: Int = 85,
     /** Si no es null se ajusta la calidad (y si hace falta la resolución) para no superar estos KB. */
     val targetKb: Int? = null,
-)
+    /** Cambio de proporción (p. ej. vertical -> horizontal). */
+    val aspect: AspectPreset = AspectPreset.ORIGINAL,
+    val customW: Int = 16,
+    val customH: Int = 9,
+    /** Qué poner en las zonas que sobran al cambiar la proporción. */
+    val fill: FillMode = FillMode.BLUR,
+    /** Intensidad del desenfoque del fondo, 0 (nítido) a 100 (muy difuso). */
+    val blur: Int = 60,
+) {
+    /** Proporción ancho/alto deseada, o null si se conserva la original. */
+    val targetRatio: Float?
+        get() = when (aspect) {
+            AspectPreset.ORIGINAL -> null
+            AspectPreset.CUSTOM -> customW.coerceAtLeast(1).toFloat() / customH.coerceAtLeast(1)
+            else -> aspect.w.toFloat() / aspect.h
+        }
+}
 
 data class MediaProbe(
     val name: String,

@@ -47,6 +47,9 @@ data class MediaFile(
 
 data class ReclaimEntry(val timestamp: Long, val bytes: Long)
 
+/** Carpeta (álbum) con imágenes. [path] es la ruta relativa de MediaStore, p. ej. "DCIM/Camera/". */
+data class PhotoAlbum(val path: String, val name: String, val count: Int, val coverUri: Uri?)
+
 data class PhotoItem(
     val id: Long,
     val uri: Uri,
@@ -73,6 +76,7 @@ data class PhotoAnalysisResult(
     val groups: List<SimilarGroup>,
     val blurryPhotos: List<PhotoItem>,
     val analyzedCount: Int,
+    val skippedCount: Int = 0,
 ) {
     val reclaimableBytes: Long
         get() = groups.sumOf { g -> g.removable.sumOf { it.sizeBytes } } + blurryPhotos.sumOf { it.sizeBytes }

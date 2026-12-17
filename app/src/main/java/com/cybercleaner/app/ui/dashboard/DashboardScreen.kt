@@ -88,7 +88,7 @@ fun DashboardScreen(onNavigate: (String) -> Unit, viewModel: DashboardViewModel 
     val history by viewModel.history.collectAsStateWithLifecycle()
     val totalReclaimed by viewModel.totalReclaimed.collectAsStateWithLifecycle()
 
-    val actions = rememberPermissionActions(onChanged = viewModel::refreshPermissions)
+    val diagnostics by viewModel.diagnostics.collectAsStateWithLifecycle()
     OnResumeEffect { viewModel.refreshPermissions() }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
@@ -129,11 +129,31 @@ fun DashboardScreen(onNavigate: (String) -> Unit, viewModel: DashboardViewModel 
                 }
             }
 
-            val missing = AppPermission.entries.filter { !permissions.isGranted(it) }
-            if (missing.isNotEmpty()) {
-                item { SectionTitle("Permisos para sacarle el máximo partido") }
-                items(missing, key = { it.name }) { permission ->
-                    PermissionCard(permission, onRequest = { actions.request(permission) })
+            diagnostics?.let { report ->
+                item { DiagnosticsCard(report, onDismiss = viewModel::dismissDiagnostics) }
+            }
+
+            item {
+                val granted = AppPermission.entries.count { permissions.isGranted(it) }
+                val total = AppPermission.entries.size
+                Card(
+                    onClick = { onNavigate(Routes.PERMISSIONS) },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (granted == total) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer
+                    ),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Security, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Permisos: $granted de $total concedidos", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (granted == total) "Todo listo" else "Toca para revisar y conceder los que faltan",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -338,4 +358,33 @@ private fun PrivacyNote() {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+
+@Composable
+private fun DiagnosticsCard(report: String, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("La app se cerró inesperadamente la última vez", fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onErrorContainer)
+            Text(report.take(900), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                androidx.compose.material3.TextButton(onClick = {
+                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("CyberClean diagnóstico", report))
+                }) { Text("Copiar") }
+                androidx.compose.material3.TextButton(onClick = {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, report)
+                    context.startActivity(android.content.Intent.createChooser(send, "Compartir diagnóstico")
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }) { Text("Compartir") }
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Descartar") }
+            }
+        }
+    }
 }

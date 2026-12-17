@@ -79,6 +79,11 @@ fun SmartPhotoCleanerScreen(onBack: () -> Unit, vm: SmartPhotoCleanerViewModel =
     val selected by vm.selected.collectAsStateWithLifecycle()
     val tab by vm.tab.collectAsStateWithLifecycle()
     val permissions by vm.permissions.collectAsStateWithLifecycle()
+    val albums by vm.albums.collectAsStateWithLifecycle()
+    val albumsLoading by vm.albumsLoading.collectAsStateWithLifecycle()
+    val folders by vm.folders.collectAsStateWithLifecycle()
+    val includeSub by vm.includeSubfolders.collectAsStateWithLifecycle()
+    LaunchedEffect(permissions.media) { vm.loadAlbums() }
     val actions = rememberPermissionActions(onChanged = vm::refreshPermissions)
     OnResumeEffect { vm.refreshPermissions() }
 
@@ -143,18 +148,20 @@ fun SmartPhotoCleanerScreen(onBack: () -> Unit, vm: SmartPhotoCleanerViewModel =
                     onPreview = { preview = it },
                     onSelectAll = vm::selectAll,
                     onClear = vm::clearSelection,
-                    onRescan = vm::startAnalysis,
+                    onRescan = vm::changeFolder,
                 )
 
-                else -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (state is PhotoAnalysisState.Error) {
-                        Text("No se pudo completar el análisis: ${(state as PhotoAnalysisState.Error).message}",
-                            color = MaterialTheme.colorScheme.error)
-                    }
-                    Text("Detecta fotos borrosas o movidas (Varianza del Laplaciano), agrupa ráfagas y duplicados (dHash + marca de tiempo) y elige automáticamente la mejor toma según nitidez, iluminación y rostros (ML Kit offline).",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    GradientButton("Analizar galería", onClick = vm::startAnalysis, icon = Icons.Rounded.AutoAwesome, modifier = Modifier.fillMaxWidth())
-                }
+                else -> FolderPicker(
+                    errorMessage = (state as? PhotoAnalysisState.Error)?.message,
+                    albums = albums,
+                    loading = albumsLoading,
+                    selected = folders,
+                    includeSub = includeSub,
+                    onToggle = vm::toggleFolder,
+                    onClear = vm::clearFolders,
+                    onIncludeSub = vm::setIncludeSubfolders,
+                    onStart = vm::startAnalysis,
+                )
             }
         }
     }
@@ -189,10 +196,10 @@ private fun PhotoResults(
             Column(Modifier.weight(1f)) {
                 Text(formatBytes(result.reclaimableBytes), style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                Text("recuperables · ${result.analyzedCount} fotos analizadas",
+                Text("recuperables · ${result.analyzedCount} fotos analizadas" + (if (result.skippedCount > 0) " · ${result.skippedCount} omitidas por dañar el análisis" else ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = onRescan) { Text("Reanalizar") }
+            TextButton(onClick = onRescan) { Text("Cambiar carpeta") }
         }
         Row(Modifier.padding(horizontal = 12.dp)) {
             TextButton(onClick = onSelectAll) { Text("Preseleccionar") }
@@ -324,5 +331,87 @@ private fun PhotoPreviewDialog(photo: PhotoItem, onDismiss: () -> Unit) {
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Cerrar") }
             }
         }
+    }
+}
+
+
+@Composable
+private fun FolderPicker(
+    errorMessage: String?,
+    albums: List<com.cybercleaner.app.domain.model.PhotoAlbum>,
+    loading: Boolean,
+    selected: Set<String>,
+    includeSub: Boolean,
+    onToggle: (String) -> Unit,
+    onClear: () -> Unit,
+    onIncludeSub: (Boolean) -> Unit,
+    onStart: () -> Unit,
+) {
+    val chosenPhotos = albums.filter { it.path in selected }.sumOf { it.count }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (errorMessage != null) {
+            item { Text("No se pudo completar el análisis: $errorMessage", color = MaterialTheme.colorScheme.error) }
+        }
+        item {
+            Text(
+                "Elige qué carpetas analizar. Sin elegir ninguna se analiza toda la galería (más lento). Detecta fotos borrosas, duplicados y ráfagas, y escoge la mejor toma; todo en tu teléfono.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        item {
+            GradientButton(
+                text = when {
+                    selected.isEmpty() -> "Analizar toda la galería"
+                    else -> "Analizar ${selected.size} carpeta(s) · $chosenPhotos fotos"
+                },
+                onClick = onStart, icon = Icons.Rounded.AutoAwesome, modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Incluir subcarpetas", Modifier.weight(1f))
+                androidx.compose.material3.Switch(checked = includeSub, onCheckedChange = onIncludeSub)
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Carpetas (${albums.size})", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                if (selected.isNotEmpty()) TextButton(onClick = onClear) { Text("Quitar selección") }
+            }
+        }
+        if (loading && albums.isEmpty()) {
+            item { androidx.compose.material3.CircularProgressIndicator(Modifier.padding(16.dp)) }
+        } else if (albums.isEmpty()) {
+            item { EmptyState("No se encontraron carpetas con fotos.") }
+        }
+        items(albums, key = { it.path }) { album ->
+            val checked = album.path in selected
+            Card(
+                onClick = { onToggle(album.path) },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                ),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = checked, onCheckedChange = { onToggle(album.path) })
+                    AsyncImage(
+                        model = album.coverUri, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(album.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                        Text("${album.count} fotos", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
     }
 }

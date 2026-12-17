@@ -19,13 +19,21 @@ android {
         applicationId = "com.cybercleaner.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         // FFmpeg solo se publica para 64 bits (todos los móviles actuales)
         ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
+        // Clave FIJA del proyecto: todas las compilaciones (debug y release) se firman igual, así cada APK nuevo
+        // se instala ENCIMA del anterior y conserva permisos y datos. (Mantén el repositorio PRIVADO.)
+        create("personal") {
+            storeFile = file("keystore/cyberclean.jks")
+            storePassword = "cyberclean"
+            keyAlias = "cyberclean"
+            keyPassword = "cyberclean"
+        }
         if (releaseKeystorePath != null) {
             create("release") {
                 storeFile = file(releaseKeystorePath)
@@ -38,8 +46,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("personal")
         }
         release {
             isMinifyEnabled = false
@@ -47,7 +54,7 @@ android {
             signingConfig = if (releaseKeystorePath != null) {
                 signingConfigs.getByName("release")
             } else {
-                signingConfigs.getByName("debug")
+                signingConfigs.getByName("personal")
             }
         }
     }

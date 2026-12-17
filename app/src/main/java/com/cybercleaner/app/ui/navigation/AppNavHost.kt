@@ -10,6 +10,7 @@ import com.cybercleaner.app.ui.dashboard.DashboardScreen
 import com.cybercleaner.app.ui.deepclean.DeepCleanScreen
 import com.cybercleaner.app.ui.media.MediaDocumentPreviewScreen
 import com.cybercleaner.app.ui.photos.SmartPhotoCleanerScreen
+import com.cybercleaner.app.ui.permissions.PermissionsScreen
 import com.cybercleaner.app.ui.ram.RamBoosterScreen
 
 object Routes {
@@ -20,6 +21,7 @@ object Routes {
     const val RAM = "ram"
     const val CONVERTER = "converter"
     const val ASSISTANT = "assistant"
+    const val PERMISSIONS = "permissions"
 }
 
 @Composable
@@ -32,6 +34,7 @@ fun AppNavHost() {
         composable(Routes.MEDIA) { MediaDocumentPreviewScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.RAM) { RamBoosterScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.CONVERTER) { ConverterScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.PERMISSIONS) { PermissionsScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.ASSISTANT) { AssistantScreen(onBack = { nav.popBackStack() }) }
     }
 }

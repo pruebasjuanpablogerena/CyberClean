@@ -14,6 +14,10 @@ object BitmapLoader {
             val w = info.size.width
             val h = info.size.height
             val ratio = maxOf(w, h).toFloat() / maxSide
+            // Muestreo previo (potencias de 2) para no decodificar fotos de 50-200 MP completas
+            var sample = 1
+            while (ratio / (sample * 2) >= 1f) sample *= 2
+            if (sample > 1) decoder.setTargetSampleSize(sample)
             if (ratio > 1f) {
                 decoder.setTargetSize(
                     (w / ratio).toInt().coerceAtLeast(1),

@@ -15,7 +15,7 @@ object FfmpegCommandBuilder {
             val h = s.resolution.height ?: 480
             a += listOf(
                 "-an", "-loop", "0",
-                "-vf", "fps=${s.fps.fps ?: 12},scale=-2:trunc(min($h\\,ih)/2)*2:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
+                "-vf", "fps=${s.fps ?: 12},scale=-2:trunc(min($h\\,ih)/2)*2:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
             )
             a += output
             return a
@@ -24,11 +24,14 @@ object FfmpegCommandBuilder {
         a += listOf("-map", "0:v:0", "-map", "0:a:0?")
 
         val totalSec = effectiveDurationMs(s.trimStartMs, s.trimEndMs, probe?.durationMs ?: 0L) / 1000.0
-        val videoKbps: Int? = s.targetSizeMb?.let { mb ->
-            if (totalSec <= 0.0) null else {
-                val audioKbps = if (s.keepAudio) s.audioKbps else 0
-                (((mb * 8192.0) / totalSec) - audioKbps).toInt().coerceAtLeast(150)
-            }
+        val videoKbps: Int? = when (s.rateMode) {
+            RateMode.QUALITY -> null
+            RateMode.BITRATE -> s.videoKbps
+            RateMode.TARGET_SIZE ->
+                if (totalSec <= 0.0) null else {
+                    val audioKbps = if (s.keepAudio) s.audioKbps else 0
+                    (((s.targetSizeMb * 8192.0) / totalSec) - audioKbps).toInt().coerceAtLeast(150)
+                }
         }
 
         when (s.codec) {
@@ -54,7 +57,7 @@ object FfmpegCommandBuilder {
             val filters = mutableListOf<String>()
             val cap = s.resolution.height
             filters += if (cap != null) "scale=-2:trunc(min($cap\\,ih)/2)*2" else "scale=trunc(iw/2)*2:trunc(ih/2)*2"
-            s.fps.fps?.let { filters += "fps=$it" }
+            s.fps?.let { filters += "fps=$it" }
             a += listOf("-vf", filters.joinToString(","))
         }
 

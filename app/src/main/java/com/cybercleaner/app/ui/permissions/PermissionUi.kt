@@ -1,5 +1,6 @@
 package com.cybercleaner.app.ui.permissions
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -45,31 +46,48 @@ fun rememberPermissionActions(onChanged: () -> Unit): PermissionActions {
     val context = LocalContext.current
     val latest by rememberUpdatedState(onChanged)
     val mediaLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { latest() }
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { latest() }
     val settingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { latest() }
 
-    return remember(mediaLauncher, settingsLauncher) {
+    fun openSettings(primary: Intent, fallback: Intent) {
+        runCatching { settingsLauncher.launch(primary) }.onFailure {
+            runCatching { settingsLauncher.launch(fallback) }
+        }
+    }
+
+    return remember(mediaLauncher, notificationLauncher, settingsLauncher) {
+        val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
         PermissionActions { permission ->
             when (permission) {
                 AppPermission.MEDIA -> mediaLauncher.launch(PermissionRepository.mediaPermissions())
                 AppPermission.ALL_FILES -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        val specific = Intent(
-                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                            Uri.parse("package:${context.packageName}")
+                        openSettings(
+                            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")),
+                            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
                         )
-                        runCatching { settingsLauncher.launch(specific) }.onFailure {
-                            settingsLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                        }
                     } else {
                         mediaLauncher.launch(PermissionRepository.mediaPermissions())
                     }
                 }
-                AppPermission.USAGE -> {
-                    val specific = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
-                    runCatching { settingsLauncher.launch(specific) }.onFailure {
-                        settingsLauncher.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                AppPermission.USAGE -> openSettings(
+                    Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}")),
+                    Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+                )
+                AppPermission.NOTIFICATIONS -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        openSettings(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                            appDetails,
+                        )
                     }
                 }
+                AppPermission.BATTERY -> openSettings(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                )
             }
         }
     }

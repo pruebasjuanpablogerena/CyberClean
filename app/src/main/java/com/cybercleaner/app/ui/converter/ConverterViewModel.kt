@@ -2,6 +2,7 @@ package com.cybercleaner.app.ui.converter
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
@@ -12,6 +13,7 @@ import com.cybercleaner.app.data.converter.ConversionManager
 import com.cybercleaner.app.data.converter.ConversionSpec
 import com.cybercleaner.app.data.converter.ConversionTask
 import com.cybercleaner.app.data.converter.FfmpegEngine
+import com.cybercleaner.app.data.converter.ImageConverter
 import com.cybercleaner.app.data.converter.ImageSettings
 import com.cybercleaner.app.data.converter.MediaProbe
 import com.cybercleaner.app.data.converter.SmartGoal
@@ -19,6 +21,10 @@ import com.cybercleaner.app.data.converter.SmartPresetAdvisor
 import com.cybercleaner.app.data.converter.VideoSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +46,8 @@ data class ConverterUiState(
     val image: ImageSettings = ImageSettings(),
     val videoProbe: MediaProbe? = null,
     val audioProbe: MediaProbe? = null,
+    val imagePreview: Bitmap? = null,
+    val previewLoading: Boolean = false,
     val aiBusy: Boolean = false,
     val hasKey: Boolean = false,
     val message: String? = null,
@@ -58,6 +66,7 @@ class ConverterViewModel @Inject constructor(
     private val engine: FfmpegEngine,
     private val manager: ConversionManager,
     private val advisor: SmartPresetAdvisor,
+    private val images: ImageConverter,
     private val claude: ClaudeClient,
 ) : ViewModel() {
 
@@ -71,7 +80,29 @@ class ConverterViewModel @Inject constructor(
 
     fun updateVideo(transform: (VideoSettings) -> VideoSettings) = _ui.update { it.copy(video = transform(it.video).normalized()) }
     fun updateAudio(transform: (AudioSettings) -> AudioSettings) = _ui.update { it.copy(audio = transform(it.audio)) }
-    fun updateImage(transform: (ImageSettings) -> ImageSettings) = _ui.update { it.copy(image = transform(it.image)) }
+    fun updateImage(transform: (ImageSettings) -> ImageSettings) {
+        _ui.update { it.copy(image = transform(it.image)) }
+        refreshPreview()
+    }
+
+    private var previewJob: Job? = null
+
+    /** Regenera la vista previa (con pequeña espera para no recalcular en cada movimiento del deslizador). */
+    private fun refreshPreview() {
+        previewJob?.cancel()
+        val first = _ui.value.imageInputs.firstOrNull()
+        if (first == null) {
+            _ui.update { it.copy(imagePreview = null, previewLoading = false) }
+            return
+        }
+        previewJob = viewModelScope.launch {
+            _ui.update { it.copy(previewLoading = true) }
+            delay(250)
+            val settings = _ui.value.image
+            val bitmap = withContext(Dispatchers.Default) { runCatching { images.preview(first.uri, settings) }.getOrNull() }
+            _ui.update { it.copy(imagePreview = bitmap, previewLoading = false) }
+        }
+    }
 
     fun estimateBytes(state: ConverterUiState): Long? = advisor.estimateBytes(state.video, state.videoProbe)
 
@@ -89,6 +120,7 @@ class ConverterViewModel @Inject constructor(
                     ConverterTab.IMAGE -> it.copy(imageInputs = media)
                 }
             }
+            if (tab == ConverterTab.IMAGE) refreshPreview()
             if (tab != ConverterTab.IMAGE) {
                 val first = media.first()
                 val probe = engine.probe(first.uri, first.name, first.sizeBytes)
@@ -97,12 +129,15 @@ class ConverterViewModel @Inject constructor(
         }
     }
 
-    fun removeInput(tab: ConverterTab, uri: Uri) = _ui.update {
-        when (tab) {
-            ConverterTab.VIDEO -> it.copy(videoInputs = it.videoInputs.filterNot { m -> m.uri == uri })
-            ConverterTab.AUDIO -> it.copy(audioInputs = it.audioInputs.filterNot { m -> m.uri == uri })
-            ConverterTab.IMAGE -> it.copy(imageInputs = it.imageInputs.filterNot { m -> m.uri == uri })
+    fun removeInput(tab: ConverterTab, uri: Uri) {
+        _ui.update {
+            when (tab) {
+                ConverterTab.VIDEO -> it.copy(videoInputs = it.videoInputs.filterNot { m -> m.uri == uri })
+                ConverterTab.AUDIO -> it.copy(audioInputs = it.audioInputs.filterNot { m -> m.uri == uri })
+                ConverterTab.IMAGE -> it.copy(imageInputs = it.imageInputs.filterNot { m -> m.uri == uri })
+            }
         }
+        if (tab == ConverterTab.IMAGE) refreshPreview()
     }
 
     fun applyGoal(goal: SmartGoal) {

@@ -9,7 +9,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -68,7 +73,9 @@ import com.cybercleaner.app.data.converter.AudioFormat
 import com.cybercleaner.app.data.converter.AudioSettings
 import com.cybercleaner.app.data.converter.ConversionTask
 import com.cybercleaner.app.data.converter.EncodeSpeed
-import com.cybercleaner.app.data.converter.FpsCap
+import com.cybercleaner.app.data.converter.AspectPreset
+import com.cybercleaner.app.data.converter.FillMode
+import com.cybercleaner.app.data.converter.RateMode
 import com.cybercleaner.app.data.converter.ImageFormat
 import com.cybercleaner.app.data.converter.QualityPreset
 import com.cybercleaner.app.data.converter.ResizeMode
@@ -77,6 +84,7 @@ import com.cybercleaner.app.data.converter.SmartGoal
 import com.cybercleaner.app.data.converter.TaskState
 import com.cybercleaner.app.data.converter.VideoCodec
 import com.cybercleaner.app.data.converter.VideoContainer
+import com.cybercleaner.app.data.converter.VideoSettings
 import com.cybercleaner.app.ui.components.CyberScaffold
 import com.cybercleaner.app.ui.components.GradientButton
 import com.cybercleaner.app.ui.components.SectionTitle
@@ -228,18 +236,37 @@ private fun androidx.compose.foundation.lazy.LazyListScope.videoSection(ui: Conv
         }
         if (v.codec != VideoCodec.COPY || isGif) {
             ChipGroup("Resolución máxima", ResolutionCap.entries.toList(), v.resolution, { it.label }) { r -> vm.updateVideo { it.copy(resolution = r) } }
-            ChipGroup("Fotogramas", FpsCap.entries.toList(), v.fps, { it.label }) { f -> vm.updateVideo { it.copy(fps = f) } }
+            ChipGroup(
+                "Fotogramas por segundo (15–120)",
+                listOf<Int?>(null) + VideoSettings.FPS_OPTIONS, v.fps,
+                { it?.let { f -> "$f fps" } ?: "Los del video" },
+            ) { f -> vm.updateVideo { it.copy(fps = f) } }
+            v.fps?.let { f ->
+                Slider(value = f.toFloat(), onValueChange = { x -> vm.updateVideo { it.copy(fps = x.toInt()) } },
+                    valueRange = VideoSettings.MIN_FPS.toFloat()..VideoSettings.MAX_FPS.toFloat())
+                Text("Exacto: $f fps. Subir por encima de los fps originales repite fotogramas (no inventa movimiento) y aumenta el peso.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     } }
 
     if (!isGif && v.codec != VideoCodec.COPY) {
         item { SettingsCard {
-            SwitchRow("Tamaño objetivo", v.targetSizeMb != null) { on -> vm.updateVideo { it.copy(targetSizeMb = if (on) 25 else null) } }
-            if (v.targetSizeMb != null) {
-                Text("${v.targetSizeMb} MB", fontWeight = FontWeight.Bold)
-                Slider(value = v.targetSizeMb.toFloat(), onValueChange = { x -> vm.updateVideo { it.copy(targetSizeMb = x.toInt().coerceAtLeast(1)) } }, valueRange = 2f..500f)
-            } else {
-                ChipGroup("Calidad (CRF)", QualityPreset.entries.toList(), v.quality, { it.label }) { q -> vm.updateVideo { it.copy(quality = q) } }
+            ChipGroup("Control de calidad / bitrate", RateMode.entries.toList(), v.rateMode, { it.label }) { m -> vm.updateVideo { it.copy(rateMode = m) } }
+            when (v.rateMode) {
+                RateMode.QUALITY -> ChipGroup("Calidad (CRF)", QualityPreset.entries.toList(), v.quality, { it.label }) { q -> vm.updateVideo { it.copy(quality = q) } }
+                RateMode.BITRATE -> {
+                    Text("Bitrate de video: ${v.videoKbps} kbps (${"%.1f".format(v.videoKbps / 1000.0)} Mbps)", fontWeight = FontWeight.Bold)
+                    ChipRow(VideoSettings.BITRATE_PRESETS, v.videoKbps, { if (it >= 1000) "${it / 1000} Mbps" else "$it kbps" }) { k -> vm.updateVideo { it.copy(videoKbps = k) } }
+                    Slider(value = v.videoKbps.toFloat(), onValueChange = { x -> vm.updateVideo { it.copy(videoKbps = (x / 100).toInt() * 100) } }, valueRange = 300f..50000f)
+                    NumberField("Bitrate exacto (kbps)", v.videoKbps, { n -> vm.updateVideo { it.copy(videoKbps = n ?: it.videoKbps) } }, Modifier.fillMaxWidth())
+                    Text("Referencia: 1080p ≈ 4–8 Mbps, 4K ≈ 15–35 Mbps. Con H.265 puedes usar cerca de la mitad.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                RateMode.TARGET_SIZE -> {
+                    Text("${v.targetSizeMb} MB", fontWeight = FontWeight.Bold)
+                    Slider(value = v.targetSizeMb.toFloat(), onValueChange = { x -> vm.updateVideo { it.copy(targetSizeMb = x.toInt().coerceAtLeast(1)) } }, valueRange = 2f..500f)
+                }
             }
             val estimate = vm.estimateBytes(ui)
             if (estimate != null) {
@@ -294,6 +321,38 @@ private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(ui: Conv
 
 private fun androidx.compose.foundation.lazy.LazyListScope.imageSection(ui: ConverterUiState, vm: ConverterViewModel) {
     val s = ui.image
+
+    if (ui.imageInputs.isNotEmpty()) {
+        item { SettingsCard {
+            Text("Vista previa (primera foto)", fontWeight = FontWeight.SemiBold)
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 360.dp), contentAlignment = Alignment.Center) {
+                val bmp = ui.imagePreview
+                if (bmp != null) {
+                    Image(bmp.asImageBitmap(), "Vista previa", Modifier.fillMaxWidth().heightIn(max = 360.dp), contentScale = ContentScale.Fit)
+                }
+                if (ui.previewLoading) CircularProgressIndicator()
+            }
+        } }
+    }
+
+    item { SettingsCard {
+        ChipGroup("Proporción (vertical ↔ horizontal)", AspectPreset.entries.toList(), s.aspect, { it.label }) { a -> vm.updateImage { it.copy(aspect = a) } }
+        if (s.aspect == AspectPreset.CUSTOM) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NumberField("Ancho (relación)", s.customW, { v -> vm.updateImage { it.copy(customW = (v ?: it.customW).coerceAtLeast(1)) } }, Modifier.weight(1f))
+                NumberField("Alto (relación)", s.customH, { v -> vm.updateImage { it.copy(customH = (v ?: it.customH).coerceAtLeast(1)) } }, Modifier.weight(1f))
+            }
+        }
+        if (s.aspect != AspectPreset.ORIGINAL) {
+            ChipGroup("Zonas que sobran", FillMode.entries.toList(), s.fill, { it.label }) { f -> vm.updateImage { it.copy(fill = f) } }
+            if (s.fill == FillMode.BLUR) {
+                Text("Desenfoque del fondo: ${s.blur} %", fontWeight = FontWeight.Bold)
+                Slider(value = s.blur.toFloat(), onValueChange = { x -> vm.updateImage { it.copy(blur = x.toInt()) } }, valueRange = 0f..100f)
+                Text("Menos = fondo más nítido · Más = fondo más difuso", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    } }
+
     item { SettingsCard {
         ChipGroup("Tamaño", ResizeMode.entries.toList(), s.resizeMode, { it.label }) { m -> vm.updateImage { it.copy(resizeMode = m) } }
         when (s.resizeMode) {

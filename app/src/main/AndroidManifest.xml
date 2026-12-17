@@ -24,6 +24,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:name=".CyberCleanApp"
@@ -66,6 +67,12 @@
             android:name=".service.ConversionService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Permite que el análisis de fotos (WorkManager) corra en primer plano y no sea cerrado por el sistema -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
 
         <!-- WorkManager se inicializa desde CyberCleanApp (con HiltWorkerFactory) -->
         <provider

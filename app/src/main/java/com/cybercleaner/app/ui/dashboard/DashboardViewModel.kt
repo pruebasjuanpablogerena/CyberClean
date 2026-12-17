@@ -64,6 +64,14 @@ class DashboardViewModel @Inject constructor(
     private val _scan = MutableStateFlow<ScanUiState>(ScanUiState.Idle)
     val scan: StateFlow<ScanUiState> = _scan.asStateFlow()
 
+    private val _diagnostics = MutableStateFlow(com.cybercleaner.app.util.CrashReporter.pendingReport(context))
+    val diagnostics: StateFlow<String?> = _diagnostics.asStateFlow()
+
+    fun dismissDiagnostics() {
+        com.cybercleaner.app.util.CrashReporter.dismiss(context)
+        _diagnostics.value = null
+    }
+
     fun refreshPermissions() = permissionRepository.refresh()
 
     /** Análisis inteligente con 1 toque: basura, videos, archivos grandes, documentos y fotos. */

@@ -32,7 +32,7 @@ class SmartPresetAdvisor @Inject constructor() {
                 }
                 VideoSettings(
                     container = VideoContainer.MP4, codec = VideoCodec.H264, quality = QualityPreset.BALANCED,
-                    resolution = res, audioKbps = 96, targetSizeMb = mb,
+                    resolution = res, audioKbps = 96, rateMode = RateMode.TARGET_SIZE, targetSizeMb = mb,
                 )
             }
             SmartGoal.ARCHIVE -> VideoSettings(
@@ -51,7 +51,14 @@ class SmartPresetAdvisor @Inject constructor() {
         probe ?: return null
         if (probe.durationMs <= 0) return null
         val duration = BuilderDuration.effective(s, probe)
-        s.targetSizeMb?.let { return it * 1024L * 1024L }
+        val seconds = duration / 1000.0
+        if (s.codec != VideoCodec.COPY) {
+            when (s.rateMode) {
+                RateMode.TARGET_SIZE -> return s.targetSizeMb * 1024L * 1024L
+                RateMode.BITRATE -> return ((s.videoKbps + if (s.keepAudio) s.audioKbps else 0) * 125.0 * seconds).toLong()
+                RateMode.QUALITY -> Unit
+            }
+        }
         if (s.codec == VideoCodec.COPY) return probe.sizeBytes * duration / probe.durationMs
         val base = when (s.codec) {
             VideoCodec.H264 -> when (s.quality) { QualityPreset.HIGH -> 0.70; QualityPreset.BALANCED -> 0.45; QualityPreset.SMALL -> 0.30 }

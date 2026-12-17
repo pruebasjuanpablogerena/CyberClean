@@ -86,8 +86,9 @@ class ClaudeClient @Inject constructor(
         val system = """
             Eres un experto en codificación de video para móviles. Responde SOLO con un objeto JSON, sin texto extra, con estas claves:
             container (MP4|MKV|MOV|WEBM|AVI), codec (H264|H265|VP9), quality (HIGH|BALANCED|SMALL),
-            resolution (ORIGINAL|P1080|P720|P480|P360), fps (ORIGINAL|FPS30|FPS24),
-            targetSizeMb (número entero o null), keepAudio (true|false), audioKbps (entero 32-320).
+            resolution (ORIGINAL|P1080|P720|P480|P360), fps (entero entre 15 y 120, o null para conservar el original),
+            targetSizeMb (entero o null), videoKbps (bitrate fijo en kbps o null), keepAudio (true|false), audioKbps (entero 32-320).
+            Usa targetSizeMb O videoKbps, nunca ambos; si no hay límite, deja los dos en null.
             Usa H264 si el objetivo es compatibilidad máxima y H265 si es ahorrar espacio. Si el usuario da un límite de tamaño, usa targetSizeMb.
         """.trimIndent()
         val info = if (probe == null) "Sin datos del video." else

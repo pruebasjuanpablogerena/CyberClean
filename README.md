@@ -43,3 +43,14 @@ Crea los secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSW
 - FFmpeg solo se publica para 64 bits (`arm64-v8a`); el APK ya no funciona en móviles de 32 bits ni en emuladores x86.
 - El APK pesa bastante más por las librerías de FFmpeg.
 - Codificar H.265 en el móvil es lento (más con "Mejor compresión"); conviene mantener el móvil cargando.
+
+## v1.2: permisos, estabilidad y conversión
+- **Firma fija** (`app/keystore/cyberclean.jks`): todos los APK nuevos se instalan *encima* del anterior y conservan permisos y datos. Mantén el repositorio **privado** (la clave está dentro). La primera vez debes desinstalar la versión anterior.
+- **Centro de permisos** (Dashboard → tarjeta «Permisos»): estado en vivo, re-comprobación al volver de Ajustes, guía para «ajustes restringidos».
+- **Diagnóstico**: si la app se cierra, al reabrirla muestra la causa (error, falta de memoria, cambio de permisos...) con botones Copiar/Compartir.
+- **Análisis de fotos más seguro**: corre en primer plano, con menos paralelismo, y omite fotos que hayan tumbado la app dos veces.
+- **Imagen**: cambio de proporción (16:9, 9:16, 1:1, 4:3, 4:5...) con fondo difuminado (intensidad 0–100 %), barras negras o recorte, con vista previa.
+- **Video**: 15–120 fps o los originales; control por calidad (CRF), bitrate fijo (kbps/Mbps) o tamaño objetivo.
+
+## v1.2.1: Galería inteligente por carpetas
+Antes de analizar eliges una o varias carpetas (con foto de portada y número de fotos), con opción de incluir subcarpetas. Sin elegir ninguna se analiza toda la galería. «Cambiar carpeta» vuelve al selector tras un análisis.
