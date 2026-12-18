@@ -223,7 +223,7 @@ private fun PhotoResults(
                 }
             }
             PhotoTab.BLURRY -> {
-                if (result.blurryPhotos.isEmpty()) EmptyState("No hay fotos borrosas fuera de los grupos.")
+                if (result.blurryPhotos.isEmpty()) EmptyState("No hay fotos de mala calidad fuera de los grupos.")
                 else LazyColumn(
                     contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -247,11 +247,12 @@ private fun PhotoResults(
 @Composable
 private fun GroupCard(group: SimilarGroup, selected: Set<Long>, onToggle: (Long) -> Unit, onPreview: (PhotoItem) -> Unit) {
     Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = com.cybercleaner.app.ui.theme.NeonCardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = com.cybercleaner.app.ui.theme.NeonBorder,
     ) {
         Column(Modifier.padding(14.dp)) {
-            Text("${group.photos.size} tomas de la misma escena", fontWeight = FontWeight.SemiBold)
+            Text("${group.kind.label} · ${group.photos.size} fotos", fontWeight = FontWeight.SemiBold)
+            if (group.reason.isNotBlank()) Text(group.reason, style = MaterialTheme.typography.bodySmall, color = CyberGold)
             Text("Recuperable: ${formatBytes(group.removable.sumOf { it.sizeBytes })}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
@@ -259,7 +260,8 @@ private fun GroupCard(group: SimilarGroup, selected: Set<Long>, onToggle: (Long)
                 items(group.photos, key = { it.id }) { photo ->
                     val isBest = photo.id == group.bestPhotoId
                     PhotoTile(photo, isBest, checked = photo.id in selected,
-                        onToggle = { onToggle(photo.id) }, onPreview = { onPreview(photo) }, modifier = Modifier.width(150.dp))
+                        onToggle = { onToggle(photo.id) }, onPreview = { onPreview(photo) }, modifier = Modifier.width(150.dp),
+                        note = if (isBest) null else group.notes[photo.id])
                 }
             }
         }
@@ -274,6 +276,7 @@ private fun PhotoTile(
     onToggle: () -> Unit,
     onPreview: () -> Unit,
     modifier: Modifier = Modifier,
+    note: String? = null,
 ) {
     Column(modifier) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(14.dp)).clickable(onClick = onPreview)) {
@@ -303,20 +306,25 @@ private fun PhotoTile(
                 ) {
                     Icon(Icons.Rounded.BlurOn, null, Modifier.size(12.dp), tint = Color.White)
                     Spacer(Modifier.width(3.dp))
-                    Text("Borrosa", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    Text(photo.lowQualityReason ?: "Borrosa", style = MaterialTheme.typography.labelSmall, color = Color.White)
                 }
             }
         }
         Text("Nitidez ${(photo.sharpnessScore * 100).toInt()}% · ${formatBytes(photo.sizeBytes)}",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp))
+        if (note != null) {
+            Text(note, style = MaterialTheme.typography.labelSmall,
+                color = if (note.startsWith("Muy parecida") || note.startsWith("Favorita")) CyberGold else MaterialTheme.colorScheme.primary,
+                maxLines = 3)
+        }
     }
 }
 
 @Composable
 private fun PhotoPreviewDialog(photo: PhotoItem, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
-        Card(shape = RoundedCornerShape(24.dp)) {
+        Card(shape = com.cybercleaner.app.ui.theme.NeonCardShape) {
             Column(Modifier.padding(12.dp)) {
                 AsyncImage(
                     model = photo.uri, contentDescription = photo.name,
@@ -325,9 +333,17 @@ private fun PhotoPreviewDialog(photo: PhotoItem, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text(photo.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text("${photo.width}×${photo.height} · ${formatBytes(photo.sizeBytes)}", style = MaterialTheme.typography.bodySmall)
-                Text("Nitidez ${(photo.sharpnessScore * 100).toInt()}% (Laplaciano ${"%.0f".format(photo.laplacianVariance)}) · Exposición ${(photo.exposureScore * 100).toInt()}%" +
-                    (photo.faceScore?.let { " · Rostros ${(it * 100).toInt()}%" } ?: ""),
+                Text("Nitidez ${(photo.sharpnessScore * 100).toInt()}% · Iluminación ${(photo.exposureScore * 100).toInt()}% · Encuadre ${(photo.compositionScore * 100).toInt()}%" +
+                    (photo.faceScore?.let { " · Rostros ${(it * 100).toInt()}%" } ?: "") +
+                    " · Puntuación global ${(photo.qualityScore * 100).toInt()}%",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (photo.issues.isNotEmpty()) {
+                    Text("Problemas detectados: " + photo.issues.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                } else {
+                    Text("Sin problemas detectados", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                if (photo.favorite) Text("⭐ Marcada como favorita", style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Cerrar") }
             }
         }
@@ -392,7 +408,7 @@ private fun FolderPicker(
             val checked = album.path in selected
             Card(
                 onClick = { onToggle(album.path) },
-                shape = RoundedCornerShape(16.dp),
+                shape = com.cybercleaner.app.ui.theme.NeonCardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                 ),

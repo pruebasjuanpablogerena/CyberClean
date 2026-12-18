@@ -1,7 +1,6 @@
 package com.cybercleaner.app.data.ml
 
 import android.graphics.Bitmap
-import com.cybercleaner.app.util.luma
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -17,15 +16,12 @@ object ExposureAnalyzer {
         val contrast: Float,
     )
 
-    fun analyze(bitmap: Bitmap): Result {
-        val w = bitmap.width
-        val h = bitmap.height
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+    fun analyze(bitmap: Bitmap): Result = analyze(GrayImage.from(bitmap))
 
+    fun analyze(g: GrayImage): Result {
         val histogram = IntArray(256)
-        for (p in pixels) histogram[luma(p).toInt().coerceIn(0, 255)]++
-        val total = pixels.size.toFloat().coerceAtLeast(1f)
+        for (v in g.gray) histogram[v.toInt().coerceIn(0, 255)]++
+        val total = g.gray.size.toFloat().coerceAtLeast(1f)
 
         var mean = 0f
         for (i in 0..255) mean += i * histogram[i]

@@ -64,9 +64,38 @@ data class PhotoItem(
     val exposureScore: Float,
     val faceScore: Float?,
     val qualityScore: Float,
-)
+    val compositionScore: Float = 0.5f,
+    val noiseLevel: Float = 0f,
+    val tiltDeg: Float? = null,
+    val faceCount: Int = 0,
+    val eyesClosed: Boolean = false,
+    val smiling: Boolean = false,
+    val faceCut: Boolean = false,
+    val favorite: Boolean = false,
+    /** Motivo por el que se considera de mala calidad (borrosa, casi negra...), o null. */
+    val lowQualityReason: String? = null,
+    /** Problemas detectados (ojos cerrados, horizonte inclinado, mucho ruido...). */
+    val issues: List<String> = emptyList(),
+) {
+    val megapixels: Float get() = width * height / 1_000_000f
+}
 
-data class SimilarGroup(val id: Int, val photos: List<PhotoItem>, val bestPhotoId: Long) {
+enum class GroupKind(val label: String) { BURST("Ráfaga"), DUPLICATE("Duplicadas / copias") }
+
+/**
+ * @property reason por qué se eligió la mejor foto.
+ * @property notes explicación por foto (por qué es peor que la mejor).
+ * @property safeIds fotos que se recomienda borrar con seguridad (claramente peores o copias idénticas).
+ */
+data class SimilarGroup(
+    val id: Int,
+    val photos: List<PhotoItem>,
+    val bestPhotoId: Long,
+    val kind: GroupKind = GroupKind.BURST,
+    val reason: String = "",
+    val notes: Map<Long, String> = emptyMap(),
+    val safeIds: Set<Long> = emptySet(),
+) {
     val best: PhotoItem get() = photos.first { it.id == bestPhotoId }
     val removable: List<PhotoItem> get() = photos.filter { it.id != bestPhotoId }
 }

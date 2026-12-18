@@ -136,6 +136,14 @@ class FileScannerRepository @Inject constructor(
         queryMedia(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, null, null, limit)
     }
 
+    suspend fun queryImages(limit: Int = 400): List<MediaFile> = withContext(Dispatchers.IO) {
+        queryMedia(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null, null, limit)
+    }
+
+    suspend fun queryAudio(limit: Int = 400): List<MediaFile> = withContext(Dispatchers.IO) {
+        queryMedia(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, null, null, limit)
+    }
+
     suspend fun queryLargeFiles(minBytes: Long = LARGE_FILE_BYTES, limit: Int = 300): List<MediaFile> =
         withContext(Dispatchers.IO) {
             queryMedia(
@@ -150,10 +158,12 @@ class FileScannerRepository @Inject constructor(
     suspend fun queryDocuments(limit: Int = 500): List<MediaFile> = withContext(Dispatchers.IO) {
         val placeholders = DOCUMENT_MIME_TYPES.joinToString(",") { "?" }
         val sixtyDaysAgoSec = (System.currentTimeMillis() / 1000L) - 60L * 24 * 3600
-        val selection = "(${MediaStore.MediaColumns.MIME_TYPE} IN ($placeholders) OR " +
+        val extClauses = DOCUMENT_EXTENSIONS.joinToString(" OR ") { "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?" }
+        val selection = "(${MediaStore.MediaColumns.MIME_TYPE} IN ($placeholders) OR $extClauses OR " +
             "(${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.DATE_MODIFIED} < ?)) " +
             "AND ${MediaStore.MediaColumns.SIZE} > 0"
-        val args = (DOCUMENT_MIME_TYPES + listOf("Download/%", sixtyDaysAgoSec.toString())).toTypedArray()
+        val args = (DOCUMENT_MIME_TYPES + DOCUMENT_EXTENSIONS.map { "%.$it" } +
+            listOf("Download/%", sixtyDaysAgoSec.toString())).toTypedArray()
         queryMedia(MediaStore.Files.getContentUri("external"), selection, args, limit)
     }
 
@@ -218,6 +228,20 @@ class FileScannerRepository @Inject constructor(
             "application/x-zip-compressed",
             "application/x-rar-compressed",
             "application/x-7z-compressed",
+            "application/vnd.android.package-archive",
+            "application/vnd.rar",
+            "application/x-rar",
+            "application/x-tar",
+            "application/gzip",
+            "application/x-gzip",
+            "application/vnd.oasis.opendocument.text",
+            "application/vnd.oasis.opendocument.spreadsheet",
+            "application/vnd.oasis.opendocument.presentation",
+            "application/epub+zip",
+            "application/rtf",
+            "text/csv",
         )
+        // Algunos APK/RAR/7z llegan con tipo MIME genérico; se buscan también por extensión
+        private val DOCUMENT_EXTENSIONS = listOf("apk", "rar", "7z", "tar", "gz", "tgz", "zip")
     }
 }

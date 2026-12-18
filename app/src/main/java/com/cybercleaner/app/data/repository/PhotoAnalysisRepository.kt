@@ -4,13 +4,21 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import com.cybercleaner.app.data.ml.BitmapLoader
 import com.cybercleaner.app.data.ml.BlurDetector
+import com.cybercleaner.app.data.ml.CompositionAnalyzer
+import com.cybercleaner.app.data.ml.CompositionInfo
 import com.cybercleaner.app.data.ml.ExposureAnalyzer
+import com.cybercleaner.app.data.ml.FaceReport
+import com.cybercleaner.app.data.ml.GrayImage
 import com.cybercleaner.app.data.ml.ImageSimilarityAnalyzer
 import com.cybercleaner.app.data.ml.PhotoSignature
+import com.cybercleaner.app.data.ml.Sharpness
+import com.cybercleaner.app.data.ml.SharpnessInfo
+import com.cybercleaner.app.domain.model.GroupKind
 import com.cybercleaner.app.domain.model.PhotoAlbum
 import com.cybercleaner.app.domain.model.PhotoAnalysisResult
 import com.cybercleaner.app.domain.model.PhotoAnalysisState
@@ -27,6 +35,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * Motor de análisis local de la galería. Lo ejecuta [com.cybercleaner.app.worker.PhotoAnalysisWorker]
@@ -91,13 +101,16 @@ class PhotoAnalysisRepository @Inject constructor(
         val width: Int,
         val height: Int,
         val isScreenshot: Boolean,
+        val favorite: Boolean,
     )
 
-    private data class Metrics(
+    private class Metrics(
         val candidate: Candidate,
-        val laplacian: Double,
-        val exposure: Float,
+        val sharp: SharpnessInfo,
+        val exposure: ExposureAnalyzer.Result,
+        val comp: CompositionInfo,
         val hash: Long,
+        val thumb: ByteArray,
     )
 
     fun markQueued() {
@@ -159,73 +172,159 @@ class PhotoAnalysisRepository @Inject constructor(
                 return@withContext
             }
 
-            // Fase 1: nitidez, exposición y huella perceptual
+            // Fase 1: nitidez (global y por zonas), exposición, encuadre, ruido y huella perceptual
             val metrics = ArrayList<Metrics>(candidates.size)
             var done = 0
             for (chunk in candidates.chunked(PARALLELISM)) {
                 val results = chunk.map { c -> async { measure(c) } }.awaitAll()
                 metrics += results.filterNotNull()
                 done += chunk.size
-                _state.value = PhotoAnalysisState.Running(done, candidates.size, "Midiendo nitidez y huellas")
+                _state.value = PhotoAnalysisState.Running(done, candidates.size, "Midiendo nitidez, luz y encuadre")
             }
 
-            // Fase 2: agrupar similares
+            // Fase 2: agrupar ráfagas y duplicados (con verificación por correlación)
+            _state.value = PhotoAnalysisState.Running(done, candidates.size, "Buscando duplicados y ráfagas")
             val byId = metrics.associateBy { it.candidate.id }
             val clusters = analyzer.cluster(
                 metrics.map {
-                    PhotoSignature(it.candidate.id, it.candidate.dateTakenMs, it.candidate.width, it.candidate.height, it.hash)
+                    PhotoSignature(it.candidate.id, it.candidate.dateTakenMs, it.candidate.width, it.candidate.height, it.hash, it.thumb)
                 }
             )
-            val memberIds = clusters.flatten()
+            val memberIds = clusters.flatMap { it.ids }
 
-            // Fase 3: rostros solo en las fotos que están en grupos
-            val faceScores = HashMap<Long, Float?>()
+            // Fase 3: rostros (sonrisa, ojos, cara cortada) solo en fotos que están en grupos
+            val faceById = HashMap<Long, FaceReport?>()
             var faceDone = 0
             for (chunk in memberIds.chunked(2)) {
-                val results = chunk.map { id -> async { id to faceScore(byId.getValue(id).candidate) } }.awaitAll()
-                results.forEach { (id, score) -> faceScores[id] = score }
+                val results = chunk.map { id -> async { id to faceReport(byId.getValue(id).candidate) } }.awaitAll()
+                results.forEach { (id, report) -> faceById[id] = report }
                 faceDone += chunk.size
                 _state.value = PhotoAnalysisState.Running(faceDone, memberIds.size, "Eligiendo la mejor toma")
             }
 
-            fun toItem(m: Metrics, face: Float?): PhotoItem {
-                val sharp = BlurDetector.normalizedScore(m.laplacian)
-                return PhotoItem(
-                    id = m.candidate.id,
-                    uri = m.candidate.uri,
-                    name = m.candidate.name,
-                    sizeBytes = m.candidate.size,
-                    dateTakenMs = m.candidate.dateTakenMs,
-                    width = m.candidate.width,
-                    height = m.candidate.height,
-                    laplacianVariance = m.laplacian,
-                    sharpnessScore = sharp,
-                    isBlurry = BlurDetector.isBlurry(m.laplacian) && !m.candidate.isScreenshot,
-                    exposureScore = m.exposure,
-                    faceScore = face,
-                    qualityScore = analyzer.qualityScore(sharp, m.exposure, face),
-                )
-            }
-
-            val groups = clusters.mapIndexed { index, ids ->
-                val items = ids.map { id -> toItem(byId.getValue(id), faceScores[id]) }
-                val best = items.maxWith(compareBy<PhotoItem> { it.qualityScore }.thenBy { it.sizeBytes })
-                SimilarGroup(index, items.sortedBy { it.dateTakenMs }, best.id)
+            val groups = clusters.mapIndexed { index, cluster ->
+                val items = cluster.ids.map { id -> toItem(byId.getValue(id), faceById[id]) }
+                buildGroup(index, cluster.kind, items, byId)
             }.sortedByDescending { g -> g.removable.sumOf { it.sizeBytes } }
 
             val memberSet = memberIds.toSet()
-            val blurry = metrics
+            val lowQuality = metrics
                 .filter { it.candidate.id !in memberSet }
                 .map { toItem(it, null) }
                 .filter { it.isBlurry }
-                .sortedBy { it.laplacianVariance }
+                .sortedBy { it.sharpnessScore }
 
-            _state.value = PhotoAnalysisState.Done(PhotoAnalysisResult(runId, groups, blurry, metrics.size, skipped))
+            _state.value = PhotoAnalysisState.Done(PhotoAnalysisResult(runId, groups, lowQuality, metrics.size, skipped))
         } catch (e: CancellationException) {
             _state.value = PhotoAnalysisState.Idle
             throw e
         }
         Unit
+    }
+
+    // ───────────── Construcción de resultados ─────────────
+
+    private fun toItem(m: Metrics, face: FaceReport?): PhotoItem {
+        val focus = max(m.sharp.global, m.sharp.focus)
+        val sharpness = BlurDetector.normalizedScore(0.6 * m.sharp.focus + 0.4 * m.sharp.global)
+        val composition = analyzer.compositionScore(m.comp.thirdsScore, CompositionAnalyzer.tiltScore(m.comp.tiltDeg), face)
+        val noise = (m.comp.noise / 5f).coerceIn(0f, 1f)
+        val quality = analyzer.qualityScore(sharpness, m.exposure.score, composition, face?.quality, noise)
+
+        val lowReason: String? = if (m.candidate.isScreenshot) null else when {
+            BlurDetector.isBlurry(focus) -> "Borrosa o movida"
+            m.exposure.mean < 30f && m.exposure.contrast < 35f -> "Casi negra"
+            m.exposure.score < 0.22f -> "Muy mal expuesta"
+            else -> null
+        }
+
+        val issues = buildList {
+            if (lowReason != null) add(lowReason)
+            if (m.exposure.mean < 55f && lowReason == null) add("Subexpuesta (oscura)")
+            if (m.exposure.overExposed > 0.25f) add("Zonas quemadas (sobreexpuesta)")
+            m.comp.tiltDeg?.let { if (abs(it) in 2f..12f) add("Horizonte inclinado ${"%.0f".format(abs(it))}°") }
+            if (m.comp.noise > 3.5f) add("Mucho ruido/grano")
+            if (face?.eyesClosed == true) add("Ojos cerrados")
+            if (face?.cutOff == true) add("Cara cortada por el borde")
+        }
+
+        return PhotoItem(
+            id = m.candidate.id,
+            uri = m.candidate.uri,
+            name = m.candidate.name,
+            sizeBytes = m.candidate.size,
+            dateTakenMs = m.candidate.dateTakenMs,
+            width = m.candidate.width,
+            height = m.candidate.height,
+            laplacianVariance = focus,
+            sharpnessScore = sharpness,
+            isBlurry = lowReason != null,
+            exposureScore = m.exposure.score,
+            faceScore = face?.quality,
+            qualityScore = quality,
+            compositionScore = composition,
+            noiseLevel = noise,
+            tiltDeg = m.comp.tiltDeg,
+            faceCount = face?.count ?: 0,
+            eyesClosed = face?.eyesClosed ?: false,
+            smiling = face?.smiling ?: false,
+            faceCut = face?.cutOff ?: false,
+            favorite = m.candidate.favorite,
+            lowQualityReason = lowReason,
+            issues = issues,
+        )
+    }
+
+    /** Elige la mejor foto y explica por qué; marca como "seguras de borrar" solo las claramente peores o copias idénticas. */
+    private fun buildGroup(index: Int, kind: GroupKind, items: List<PhotoItem>, byId: Map<Long, Metrics>): SimilarGroup {
+        val maxMp = items.maxOf { it.megapixels }.coerceAtLeast(0.01f)
+        fun pickScore(p: PhotoItem): Float =
+            p.qualityScore + (if (p.favorite) 0.05f else 0f) + (if (kind == GroupKind.DUPLICATE) 0.12f * (p.megapixels / maxMp) else 0f)
+
+        val best = items.maxWith(compareBy<PhotoItem> { pickScore(it) }.thenBy { it.sizeBytes })
+        val others = items.filter { it.id != best.id }
+
+        val strengths = buildList {
+            if (others.all { best.sharpnessScore >= it.sharpnessScore + 0.05f }) add("la más nítida")
+            if (others.all { best.exposureScore >= it.exposureScore + 0.05f }) add("mejor iluminada")
+            if (best.faceCount > 0 && !best.eyesClosed && others.any { it.eyesClosed }) add("ojos abiertos")
+            if (best.smiling && others.any { it.faceCount > 0 && !it.smiling }) add("sonríe")
+            if (others.all { best.compositionScore >= it.compositionScore + 0.08f }) add("mejor encuadre")
+            if (kind == GroupKind.DUPLICATE && others.all { best.megapixels >= it.megapixels }) add("mayor resolución")
+            if (best.favorite) add("marcada como favorita")
+        }
+        val reason = if (strengths.isEmpty()) "Mejor puntuación global" else "Elegida: " + strengths.joinToString(", ")
+
+        val notes = HashMap<Long, String>()
+        val safe = HashSet<Long>()
+        val bestMetrics = byId[best.id]
+        for (o in others) {
+            val diffs = buildList {
+                if (best.sharpnessScore - o.sharpnessScore > 0.10f) add("más borrosa")
+                if (best.exposureScore - o.exposureScore > 0.10f) add("peor iluminada")
+                if (o.eyesClosed && !best.eyesClosed) add("ojos cerrados")
+                if (best.smiling && !o.smiling && best.faceCount > 0 && o.faceCount > 0) add("sin sonrisa")
+                if (o.faceCut && !best.faceCut) add("cara cortada")
+                if (abs(o.tiltDeg ?: 0f) - abs(best.tiltDeg ?: 0f) >= 2f) add("horizonte más inclinado")
+                if (o.noiseLevel - best.noiseLevel > 0.15f) add("más ruido")
+                if (kind == GroupKind.DUPLICATE && o.megapixels < best.megapixels * 0.85f) add("menor resolución")
+                if (best.compositionScore - o.compositionScore > 0.15f) add("peor encuadre")
+            }
+            val oMetrics = byId[o.id]
+            val identical = bestMetrics != null && oMetrics != null &&
+                bestMetrics.hash == oMetrics.hash && o.width == best.width && o.height == best.height
+            val qualityGap = best.qualityScore - o.qualityScore
+            when {
+                o.favorite -> notes[o.id] = "Favorita: protegida"
+                identical -> { notes[o.id] = "Copia idéntica: se puede borrar"; safe += o.id }
+                diffs.isNotEmpty() || qualityGap >= 0.03f -> {
+                    notes[o.id] = "Peor: " + (diffs.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "puntuación menor")
+                    safe += o.id
+                }
+                else -> notes[o.id] = "Muy parecida a la mejor: revísala antes de borrar"
+            }
+        }
+        return SimilarGroup(index, items.sortedBy { it.dateTakenMs }, best.id, kind, reason, notes, safe)
     }
 
     /** Quita de los resultados las fotos ya borradas (sin volver a analizar). */
@@ -236,23 +335,28 @@ class PhotoAnalysisRepository @Inject constructor(
             if (remaining.size < 2) null
             else {
                 val best = remaining.firstOrNull { it.id == g.bestPhotoId } ?: remaining.maxBy { it.qualityScore }
-                g.copy(photos = remaining, bestPhotoId = best.id)
+                g.copy(photos = remaining, bestPhotoId = best.id, safeIds = g.safeIds.filter { it !in ids && it != best.id }.toSet())
             }
         }
-        val blurry = current.result.blurryPhotos.filter { it.id !in ids }
-        _state.value = PhotoAnalysisState.Done(current.result.copy(groups = groups, blurryPhotos = blurry))
+        val lowQuality = current.result.blurryPhotos.filter { it.id !in ids }
+        _state.value = PhotoAnalysisState.Done(current.result.copy(groups = groups, blurryPhotos = lowQuality))
     }
+
+    // ───────────── Medición de cada foto ─────────────
 
     private fun measure(c: Candidate): Metrics? {
         guard.enter(c.id)
         try {
             val bmp = BitmapLoader.decode(context, c.uri, BlurDetector.TARGET_SIZE) ?: return null
             return try {
+                val g = GrayImage.from(bmp)
                 Metrics(
                     candidate = c,
-                    laplacian = BlurDetector.laplacianVariance(bmp),
-                    exposure = ExposureAnalyzer.analyze(bmp).score,
-                    hash = analyzer.dHash(bmp),
+                    sharp = Sharpness.measure(g),
+                    exposure = ExposureAnalyzer.analyze(g),
+                    comp = CompositionAnalyzer.analyze(g),
+                    hash = analyzer.dHash(g),
+                    thumb = analyzer.thumb(g),
                 )
             } finally {
                 bmp.recycle()
@@ -265,12 +369,12 @@ class PhotoAnalysisRepository @Inject constructor(
         }
     }
 
-    private suspend fun faceScore(c: Candidate): Float? {
+    private suspend fun faceReport(c: Candidate): FaceReport? {
         guard.enter(c.id)
         return try {
             val bmp = BitmapLoader.decode(context, c.uri, 720) ?: return null
             try {
-                analyzer.faceQuality(bmp)
+                analyzer.faceReport(bmp)
             } finally {
                 bmp.recycle()
             }
@@ -285,16 +389,17 @@ class PhotoAnalysisRepository @Inject constructor(
 
     private fun queryImages(maxPhotos: Int, folders: List<String>, includeSubfolders: Boolean): List<Candidate> {
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val projection = arrayOf(
-            MediaStore.Images.Media._ID,
-            MediaStore.Images.Media.DISPLAY_NAME,
-            MediaStore.Images.Media.SIZE,
-            MediaStore.Images.Media.DATE_TAKEN,
-            MediaStore.Images.Media.DATE_ADDED,
-            MediaStore.Images.Media.WIDTH,
-            MediaStore.Images.Media.HEIGHT,
-            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
-        )
+        val projection = buildList {
+            add(MediaStore.Images.Media._ID)
+            add(MediaStore.Images.Media.DISPLAY_NAME)
+            add(MediaStore.Images.Media.SIZE)
+            add(MediaStore.Images.Media.DATE_TAKEN)
+            add(MediaStore.Images.Media.DATE_ADDED)
+            add(MediaStore.Images.Media.WIDTH)
+            add(MediaStore.Images.Media.HEIGHT)
+            add(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) add(MediaStore.MediaColumns.IS_FAVORITE)
+        }.toTypedArray()
         val args = Bundle().apply {
             putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.Images.Media.DATE_ADDED))
             putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
@@ -319,6 +424,7 @@ class PhotoAnalysisRepository @Inject constructor(
             val iW = c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
             val iH = c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
             val iBucket = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+            val iFav = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) c.getColumnIndex(MediaStore.MediaColumns.IS_FAVORITE) else -1
             while (c.moveToNext()) {
                 val width = c.getInt(iW)
                 val height = c.getInt(iH)
@@ -335,6 +441,7 @@ class PhotoAnalysisRepository @Inject constructor(
                     width = width,
                     height = height,
                     isScreenshot = bucket.contains("screenshot") || bucket.contains("captura"),
+                    favorite = iFav >= 0 && c.getInt(iFav) == 1,
                 )
             }
         }

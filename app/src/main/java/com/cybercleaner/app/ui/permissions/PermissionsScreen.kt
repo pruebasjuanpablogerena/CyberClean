@@ -78,11 +78,23 @@ fun PermissionsScreen(onBack: () -> Unit, vm: PermissionsViewModel = hiltViewMod
                     )
                 }
             }
+            item {
+                Card(shape = com.cybercleaner.app.ui.theme.NeonCardShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), border = com.cybercleaner.app.ui.theme.NeonBorder) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Importante: no elijas «Solo esta vez»", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(
+                            "Si concedes un permiso con «Solo esta vez», Android lo revoca en cuanto sales de la app y tendrás que aceptarlo otra vez. " +
+                                "Elige siempre «Permitir» / «Permitir todo». Si ya lo diste «una vez», ve a Ajustes → Aplicaciones → CyberClean → Permisos y cámbialo a «Permitir».",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
             items(AppPermission.entries.toList(), key = { it.name }) { permission ->
                 val ok = state.isGranted(permission)
                 Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = com.cybercleaner.app.ui.theme.NeonCardShape,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = com.cybercleaner.app.ui.theme.NeonBorder,
                 ) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -105,7 +117,7 @@ fun PermissionsScreen(onBack: () -> Unit, vm: PermissionsViewModel = hiltViewMod
                 }
             }
             item {
-                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Card(shape = com.cybercleaner.app.ui.theme.NeonCardShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), border = com.cybercleaner.app.ui.theme.NeonBorder) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("¿Un permiso no te deja activarlo?", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         Text(

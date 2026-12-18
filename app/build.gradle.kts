@@ -68,7 +68,12 @@ android {
     buildFeatures { compose = true }
 
     packaging {
-        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        resources {
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES", "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*", "/META-INF/INDEX.LIST", "/META-INF/versions/**",
+            )
+        }
     }
 }
 
@@ -118,6 +123,10 @@ dependencies {
     implementation("androidx.media3:media3-transformer:1.4.1")
     implementation("androidx.media3:media3-effect:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")
+
+    // Vista previa de archivos comprimidos: 7z/TAR/GZ y RAR
+    implementation("org.apache.commons:commons-compress:1.26.2")
+    implementation("com.github.junrar:junrar:7.5.5")
 
     // FFmpeg (fork mantenido de FFmpegKit): libmp3lame, x264, x265, vp9, opus, vorbis...
     // OJO: la variante "-gpl" es GPL-3.0. Para uso personal/sideload no hay problema; si distribuyes

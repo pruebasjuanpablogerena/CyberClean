@@ -31,7 +31,7 @@ sealed interface PhotoEvent {
     data class Message(val text: String) : PhotoEvent
 }
 
-enum class PhotoTab(val label: String) { SIMILAR("Similares"), BLURRY("Borrosas") }
+enum class PhotoTab(val label: String) { SIMILAR("Repetidas"), BLURRY("Mala calidad") }
 
 @HiltViewModel
 class SmartPhotoCleanerViewModel @Inject constructor(
@@ -84,10 +84,10 @@ class SmartPhotoCleanerViewModel @Inject constructor(
 
     fun refreshPermissions() = permissionRepository.refresh()
 
-    /** Por defecto se marcan para borrar todas las fotos de un grupo menos la "Mejor Foto", y todas las borrosas. */
+    /** Se preseleccionan solo las claramente peores que la "Mejor Foto" (o copias idénticas) y las de mala calidad; nunca las favoritas. */
     private fun preselect(result: PhotoAnalysisResult): Set<Long> =
-        result.groups.flatMap { g -> g.removable.map { it.id } }.toSet() +
-            result.blurryPhotos.map { it.id }
+        result.groups.flatMap { g -> g.safeIds }.toSet() +
+            result.blurryPhotos.filter { !it.favorite }.map { it.id }
 
     fun loadAlbums() {
         if (!permissionRepository.readNow().media || _albumsLoading.value) return

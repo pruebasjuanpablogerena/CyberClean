@@ -173,7 +173,7 @@ fun ConverterScreen(onBack: () -> Unit, vm: ConverterViewModel = hiltViewModel()
 
 @Composable
 private fun PickerCard(ui: ConverterUiState, onPick: () -> Unit, onRemove: (Uri) -> Unit) {
-    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Card(shape = com.cybercleaner.app.ui.theme.NeonCardShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = com.cybercleaner.app.ui.theme.NeonBorder) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.Movie, null)
@@ -203,7 +203,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.videoSection(ui: Conv
     val isGif = v.container == VideoContainer.GIF
 
     item {
-        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Card(shape = com.cybercleaner.app.ui.theme.NeonCardShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), border = com.cybercleaner.app.ui.theme.NeonBorder) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Objetivo inteligente (sin Internet)", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 ChipRow(SmartGoal.entries.toList(), null, { it.label }) { vm.applyGoal(it) }
@@ -393,7 +393,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.imageSection(ui: Conv
 
 @Composable
 private fun TaskCard(task: ConversionTask, context: Context) {
-    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Card(shape = com.cybercleaner.app.ui.theme.NeonCardShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = com.cybercleaner.app.ui.theme.NeonBorder) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(task.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             when (task.state) {
@@ -448,7 +448,7 @@ private fun openFile(context: Context, uri: Uri, mime: String) {
 
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
-    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Card(shape = com.cybercleaner.app.ui.theme.NeonCardShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = com.cybercleaner.app.ui.theme.NeonBorder) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
     }
 }

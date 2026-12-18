@@ -62,7 +62,10 @@ object CrashReporter {
         val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
         return "ÚLTIMOS CIERRES DE LA APP (según Android):\n" + list.take(4).joinToString("\n") { info ->
             "• ${fmt.format(Date(info.timestamp))} — ${label(info.reason)}" +
-                (info.description?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+                (info.description?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") +
+                if (info.description?.contains("one-time", ignoreCase = true) == true)
+                    "\n   ⚠ Concediste un permiso con «Solo esta vez»: Android lo retira al salir. Ve a Ajustes → Aplicaciones → CyberClean → Permisos y elige «Permitir» (no «Solo esta vez»)."
+                else ""
         }
     }
 

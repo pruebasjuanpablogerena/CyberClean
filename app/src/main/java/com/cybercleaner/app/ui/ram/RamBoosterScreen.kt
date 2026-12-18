@@ -174,7 +174,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.cacheTab(
     ui: RamUiState, vm: RamBoosterViewModel, assistant: CacheCleanCoordinator.State, context: android.content.Context,
 ) {
     item {
-        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Card(shape = com.cybercleaner.app.ui.theme.NeonCardShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), border = com.cybercleaner.app.ui.theme.NeonBorder) {
             Column(Modifier.padding(16.dp)) {
                 Text("Asistente de caché", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 Spacer(Modifier.height(6.dp))
@@ -245,7 +245,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.uninstallTab(ui: RamU
 
 @Composable
 private fun AppRow(title: String, subtitle: String, trailing: (@Composable () -> Unit)?, checked: Boolean, onToggle: () -> Unit) {
-    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Card(shape = com.cybercleaner.app.ui.theme.NeonCardShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = com.cybercleaner.app.ui.theme.NeonBorder) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = checked, onCheckedChange = { onToggle() })
             Column(Modifier.weight(1f)) {

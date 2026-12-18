@@ -152,8 +152,8 @@ fun DeepCleanScreen(onBack: () -> Unit, vm: DeepCleanViewModel = hiltViewModel()
 private fun CategoryCard(category: JunkCategory, items: List<JunkItem>, checked: Boolean, onToggle: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = com.cybercleaner.app.ui.theme.NeonCardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = com.cybercleaner.app.ui.theme.NeonBorder,
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {

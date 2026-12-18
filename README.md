@@ -54,3 +54,9 @@ Crea los secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSW
 
 ## v1.2.1: Galería inteligente por carpetas
 Antes de analizar eliges una o varias carpetas (con foto de portada y número de fotos), con opción de incluir subcarpetas. Sin elegir ninguna se analiza toda la galería. «Cambiar carpeta» vuelve al selector tras un análisis.
+
+## v1.3: análisis de fotos más inteligente, previsualización total y estilo gamer
+- **Fotos:** nitidez global + por zonas (no marca como borrosos los retratos con fondo desenfocado), iluminación, encuadre (tercios, horizonte inclinado, rostro cortado), ruido, sonrisa/ojos (ML Kit). Duplicados y ráfagas verificados por correlación de miniaturas, incluidas copias en otras fechas o resoluciones. Explica por qué elige la mejor y por qué cada otra es peor; solo preselecciona las claramente peores; nunca las favoritas.
+- **Previsualización:** imágenes (JPG/PNG/WebP/HEIC/AVIF/GIF/BMP...), video, **audio con reproductor**, PDF, texto/código, DOCX/XLSX/PPTX/ODT/EPUB, **APK** (icono, versión, permisos, si ya está instalada), **ZIP/RAR/7z/TAR/GZ** (lista de contenido) y volcado hex con detección de tipo para archivos desconocidos. Botón «Abrir con otra app».
+- **Estilo gamer:** tema oscuro neón siempre activo, fondo animado, esquinas angulares, medidores con resplandor, radar de escaneo, rangos con XP, animaciones de entrada y de pulsación.
+- Memoria: caché de imágenes limitada y liberada ante presión de RAM. Nuevo permiso: audio (READ_MEDIA_AUDIO).

@@ -19,8 +19,8 @@ import javax.inject.Singleton
 
 enum class AppPermission(val title: String, val reason: String, val buttonLabel: String) {
     MEDIA(
-        "Fotos y videos",
-        "Necesitamos leer tu galería para detectar fotos borrosas, duplicadas y videos pesados. Todo se analiza en tu teléfono, sin internet.",
+        "Fotos, videos y audio",
+        "Necesitamos leer tu galería para detectar fotos borrosas, duplicadas y videos pesados, y para previsualizar videos y audios antes de borrarlos. Todo se analiza en tu teléfono, sin internet.",
         "Conceder acceso"
     ),
     ALL_FILES(
@@ -92,7 +92,8 @@ class PermissionRepository @Inject constructor(
 
     private fun hasMedia(): Boolean = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
-            granted(Manifest.permission.READ_MEDIA_IMAGES) && granted(Manifest.permission.READ_MEDIA_VIDEO)
+            granted(Manifest.permission.READ_MEDIA_IMAGES) && granted(Manifest.permission.READ_MEDIA_VIDEO) &&
+            granted(Manifest.permission.READ_MEDIA_AUDIO)
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
             granted(Manifest.permission.READ_EXTERNAL_STORAGE)
         else ->
@@ -116,7 +117,7 @@ class PermissionRepository @Inject constructor(
     companion object {
         fun mediaPermissions(): Array<String> = when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
-                arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+                arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
                 arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
             else ->

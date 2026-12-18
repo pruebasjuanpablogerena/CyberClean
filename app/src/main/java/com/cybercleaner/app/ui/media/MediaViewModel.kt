@@ -27,12 +27,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
-enum class MediaTab(val label: String) { VIDEOS("Videos"), DOCUMENTS("Documentos"), LARGE("Grandes +50 MB") }
+enum class MediaTab(val label: String) {
+    VIDEOS("Videos"), IMAGES("Fotos"), AUDIO("Audio"), DOCUMENTS("Documentos y APK"), LARGE("Grandes +50 MB")
+}
 
 data class MediaUiState(
     val tab: MediaTab = MediaTab.VIDEOS,
     val loading: Boolean = false,
     val videos: List<MediaFile> = emptyList(),
+    val images: List<MediaFile> = emptyList(),
+    val audio: List<MediaFile> = emptyList(),
     val documents: List<MediaFile> = emptyList(),
     val large: List<MediaFile> = emptyList(),
     val selected: Set<String> = emptySet(),
@@ -42,6 +46,8 @@ data class MediaUiState(
     val current: List<MediaFile>
         get() = when (tab) {
             MediaTab.VIDEOS -> videos
+            MediaTab.IMAGES -> images
+            MediaTab.AUDIO -> audio
             MediaTab.DOCUMENTS -> documents
             MediaTab.LARGE -> large
         }
@@ -95,9 +101,13 @@ class MediaViewModel @Inject constructor(
         viewModelScope.launch {
             _ui.update { it.copy(loading = true) }
             val videos = runCatching { fileScanner.queryVideos() }.getOrDefault(emptyList())
+            val images = runCatching { fileScanner.queryImages() }.getOrDefault(emptyList())
+            val audio = runCatching { fileScanner.queryAudio() }.getOrDefault(emptyList())
             val docs = runCatching { fileScanner.queryDocuments() }.getOrDefault(emptyList())
             val large = runCatching { fileScanner.queryLargeFiles() }.getOrDefault(emptyList())
-            _ui.update { it.copy(loading = false, videos = videos, documents = docs, large = large, selected = emptySet()) }
+            _ui.update {
+                it.copy(loading = false, videos = videos, images = images, audio = audio, documents = docs, large = large, selected = emptySet())
+            }
         }
     }
 
@@ -111,11 +121,9 @@ class MediaViewModel @Inject constructor(
 
     fun openPreview(file: MediaFile) {
         _ui.update { it.copy(preview = file, docPreview = null) }
-        if (!file.mimeType.startsWith("video")) {
-            viewModelScope.launch {
-                val doc = previewer.load(file)
-                _ui.update { s -> if (s.preview?.key == file.key) s.copy(docPreview = doc) else s }
-            }
+        viewModelScope.launch {
+            val doc = previewer.load(file)
+            _ui.update { s -> if (s.preview?.key == file.key) s.copy(docPreview = doc) else s }
         }
     }
 
@@ -157,6 +165,8 @@ class MediaViewModel @Inject constructor(
         _ui.update { s ->
             s.copy(
                 videos = s.videos.filterNot { it.key in keys },
+                images = s.images.filterNot { it.key in keys },
+                audio = s.audio.filterNot { it.key in keys },
                 documents = s.documents.filterNot { it.key in keys },
                 large = s.large.filterNot { it.key in keys },
                 selected = s.selected - keys,

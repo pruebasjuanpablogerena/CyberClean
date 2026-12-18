@@ -75,7 +75,7 @@ fun AssistantScreen(onBack: () -> Unit, vm: AssistantViewModel = hiltViewModel()
                 OutlinedTextField(
                     value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f),
                     placeholder = { Text("Pregúntame sobre tu almacenamiento…") }, maxLines = 4,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = com.cybercleaner.app.ui.theme.NeonCardShape,
                 )
                 IconButton(
                     onClick = { vm.send(input); input = "" },
@@ -89,7 +89,7 @@ fun AssistantScreen(onBack: () -> Unit, vm: AssistantViewModel = hiltViewModel()
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Card(shape = com.cybercleaner.app.ui.theme.NeonCardShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), border = com.cybercleaner.app.ui.theme.NeonBorder) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
